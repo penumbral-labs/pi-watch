@@ -147,8 +147,10 @@ export function fileConditionMet(filePath, condition = {}) {
 
 export async function watchFile({ path: filePath, pollMs = 1000, timeoutMs, exists = true, minSize, modifiedAfterMs, contentIncludes, fromNow, signal, onProgress } = {}) {
   if (!filePath || typeof filePath !== "string") throw new Error("path is required");
-  // fromNow: only match content modified after watch start
-  const effectiveModifiedAfter = fromNow ? Math.max(Number(modifiedAfterMs ?? 0), now()) : modifiedAfterMs;
+  // fromNow: only match content modified after watch start. A file's time is finer than now(), so one written in this same
+  // millisecond would look newer.
+  const written = fromNow ? fs.statSync(filePath, { throwIfNoEntry: false })?.mtimeMs ?? 0 : 0;
+  const effectiveModifiedAfter = fromNow ? Math.max(Number(modifiedAfterMs ?? 0), now(), written) : modifiedAfterMs;
   const condition = { exists, minSize, modifiedAfterMs: effectiveModifiedAfter, contentIncludes };
   return until(
     () => {
