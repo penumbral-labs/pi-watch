@@ -257,6 +257,12 @@ export function describeWatchResult(record) {
   }
 }
 
+/** When a watch ends at the latest, if it has a deadline or a time limit. */
+function endsAt({ isoTime, timeoutMs } = {}, startedAt) {
+  const ends = [Date.parse(isoTime), startedAt + Number(timeoutMs)].filter(Number.isFinite);
+  return ends.length > 0 ? Math.min(...ends) : undefined;
+}
+
 function snapshotWatch(record) {
   const { controller, notifyOnFinish, _finished, ...snapshot } = record;
   return snapshot;
@@ -328,6 +334,7 @@ export function createBackgroundWaitRegistry({ notify, onChange } = {}) {
       }
 
       const controller = new AbortController();
+      const startedAt = now();
       const record = {
         id,
         kind: kind || "wait",
@@ -336,7 +343,8 @@ export function createBackgroundWaitRegistry({ notify, onChange } = {}) {
         target: target || label || kind || "wait",
         condition: condition || undefined,
         status: "running",
-        startedAt: now(),
+        startedAt,
+        endsAt: endsAt(condition, startedAt),
         attempts: 0,
         elapsedMs: 0,
         lastMessage: undefined,

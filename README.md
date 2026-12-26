@@ -85,6 +85,20 @@ When watches are active, a status line appears in the Pi footer:
 
 This updates in real time as watches start, complete, or are cancelled.
 
+## For other extensions
+
+Whenever a background watch starts or ends, `pi.events` gets `pi-watch:running` with everything still running. That way
+an extension can tell a session that waits from one that has stopped:
+
+```ts
+pi.events.on("pi-watch:running", ({ version, watches }) => {
+  // version: 1. watches: [{ id: "sleep-20", kind: "sleep_until", startedAt: 1735000000000, endsAt: 1735003600000 }]
+});
+```
+
+`startedAt` and `endsAt` are in milliseconds since 1970. `endsAt` is when the watch ends at the latest: the deadline of
+`sleep_until`, or the start plus `timeoutMs`. It's missing if the watch has neither.
+
 ## Background behavior
 
 All tools start in background mode by default. A background wait returns immediately with a `watchId`, then injects a
