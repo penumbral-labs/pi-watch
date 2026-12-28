@@ -96,8 +96,11 @@ pi.events.on("pi-watch:running", ({ version, watches }) => {
 });
 ```
 
-`startedAt` and `endsAt` are in milliseconds since 1970. `endsAt` is when the watch ends at the latest: the deadline of
-`sleep_until`, or the start plus `timeoutMs`. It's missing if the watch has neither.
+`startedAt` and `endsAt` are in milliseconds since 1970. `endsAt` is when the watch is due to end: the deadline of
+`sleep_until`, or the start plus `timeoutMs`. It's missing if the watch has neither. A watch can run a little past it, and
+longer if its command is still running, because that finishes first.
+
+Nothing is repeated for a listener that comes later, so subscribe when your extension loads, before any watch can start.
 
 ## Background behavior
 

@@ -185,7 +185,7 @@ test("extension sleep_until defaults to background and wakes with custom message
   handlers.get("session_shutdown")?.();
 });
 
-test("other extensions hear what is still running, and when it ends at the latest", async () => {
+test("other extensions hear what is still running, and when it's due to end", async () => {
   const tools = new Map(), handlers = new Map(), heard = [];
   activate({
     registerTool: (tool) => tools.set(tool.name, tool),
@@ -209,4 +209,19 @@ test("other extensions hear what is still running, and when it ends at the lates
   assert.equal(running().length, 2, "it's told when a watch ends by itself too");
   handlers.get("session_shutdown")();
   while (running().length > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+});
+
+test("fromNow keeps looking while the file's folder can't be read", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-watch-")), file = path.join(dir, "log");
+  fs.writeFileSync(file, "old");
+  fs.chmodSync(dir, 0);
+  const open = () => fs.chmodSync(dir, 0o700);
+  try {
+    const watching = watchFile({ path: file, fromNow: true, contentIncludes: "new", pollMs: 25, timeoutMs: 5000 });
+    setTimeout(() => { open(); fs.writeFileSync(file, "new"); }, 60);
+    assert.equal((await watching).done, true);
+  } finally {
+    open();
+    fs.rmSync(dir, { recursive: true });
+  }
 });
