@@ -184,3 +184,44 @@ test("extension sleep_until defaults to background and wakes with custom message
   assert.equal(messages[0].options.deliverAs, "followUp");
   handlers.get("session_shutdown")?.();
 });
+
+test("other extensions hear what is still running, and when it's due to end", async () => {
+  const tools = new Map(), handlers = new Map(), heard = [];
+  activate({
+    registerTool: (tool) => tools.set(tool.name, tool),
+    on: (event, handler) => handlers.set(event, handler),
+    sendMessage() {},
+    events: { on() {}, emit: (name, data) => heard.push({ name, ...data }) },
+  });
+  const use = (name, params) => tools.get(name).execute("call", params, undefined, undefined, {});
+  const running = () => heard.at(-1).watches.map(({ kind, startedAt, endsAt }) => ({ kind, lasts: endsAt && endsAt - startedAt }));
+
+  const deadline = Date.now() + 3_600_000;
+  const sleep = await use("sleep_until", { isoTime: new Date(deadline).toISOString() });
+  assert.deepEqual([heard.at(-1).name, heard.at(-1).version, heard.at(-1).watches[0].endsAt], ["pi-watch:running", 1, deadline]);
+  await use("wait_for_command", { command: "false", timeoutMs: 60_000 });
+  await use("watch_file", { path: "/nonexistent/pi-watch" });
+  await use("cancel_watch", { id: sleep.details.id });
+  assert.deepEqual(running(), [{ kind: "wait_for_command", lasts: 60_000 }, { kind: "watch_file", lasts: undefined }]);
+
+  const { details } = await use("sleep_until", { isoTime: new Date(Date.now() + 25).toISOString() });
+  while (heard.at(-1).watches.some(({ id }) => id === details.id)) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(running().length, 2, "it's told when a watch ends by itself too");
+  handlers.get("session_shutdown")();
+  while (running().length > 0) await new Promise((resolve) => setTimeout(resolve, 5));
+});
+
+test("fromNow keeps looking while the file's folder can't be read", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-watch-")), file = path.join(dir, "log");
+  fs.writeFileSync(file, "old");
+  fs.chmodSync(dir, 0);
+  const open = () => fs.chmodSync(dir, 0o700);
+  try {
+    const watching = watchFile({ path: file, fromNow: true, contentIncludes: "new", pollMs: 25, timeoutMs: 5000 });
+    setTimeout(() => { open(); fs.writeFileSync(file, "new"); }, 60);
+    assert.equal((await watching).done, true);
+  } finally {
+    open();
+    fs.rmSync(dir, { recursive: true });
+  }
+});

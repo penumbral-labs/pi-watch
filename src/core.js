@@ -147,8 +147,13 @@ export function fileConditionMet(filePath, condition = {}) {
 
 export async function watchFile({ path: filePath, pollMs = 1000, timeoutMs, exists = true, minSize, modifiedAfterMs, contentIncludes, fromNow, signal, onProgress } = {}) {
   if (!filePath || typeof filePath !== "string") throw new Error("path is required");
-  // fromNow: only match content modified after watch start
-  const effectiveModifiedAfter = fromNow ? Math.max(Number(modifiedAfterMs ?? 0), now()) : modifiedAfterMs;
+  // fromNow: only match content modified after watch start. A file's time is finer than now(), so one written in this same
+  // millisecond would look newer.
+  let written = 0;
+  if (fromNow) {
+    try { written = fs.statSync(filePath).mtimeMs; } catch { /* Not there, or not readable yet. */ }
+  }
+  const effectiveModifiedAfter = fromNow ? Math.max(Number(modifiedAfterMs ?? 0), now(), written) : modifiedAfterMs;
   const condition = { exists, minSize, modifiedAfterMs: effectiveModifiedAfter, contentIncludes };
   return until(
     () => {
@@ -257,6 +262,12 @@ export function describeWatchResult(record) {
   }
 }
 
+/** When a watch is due to end, if it has a deadline or a time limit. A command that's running then finishes first. */
+function endsAt({ isoTime, timeoutMs } = {}, startedAt) {
+  const ends = [Date.parse(isoTime), startedAt + Number(timeoutMs)].filter(Number.isFinite);
+  return ends.length > 0 ? Math.min(...ends) : undefined;
+}
+
 function snapshotWatch(record) {
   const { controller, notifyOnFinish, _finished, ...snapshot } = record;
   return snapshot;
@@ -328,6 +339,7 @@ export function createBackgroundWaitRegistry({ notify, onChange } = {}) {
       }
 
       const controller = new AbortController();
+      const startedAt = now();
       const record = {
         id,
         kind: kind || "wait",
@@ -336,7 +348,8 @@ export function createBackgroundWaitRegistry({ notify, onChange } = {}) {
         target: target || label || kind || "wait",
         condition: condition || undefined,
         status: "running",
-        startedAt: now(),
+        startedAt,
+        endsAt: endsAt(condition, startedAt),
         attempts: 0,
         elapsedMs: 0,
         lastMessage: undefined,

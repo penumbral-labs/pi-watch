@@ -116,6 +116,13 @@ export default function activate(pi: ExtensionAPI) {
     } catch { /* best-effort */ }
   }
 
+  /** Tells other extensions what this session is waiting for. */
+  function announce() {
+    const watches = backgroundWaits.list({ includeCompleted: false })
+      .map(({ id, kind, startedAt, endsAt }: any) => ({ id, kind, startedAt, endsAt }));
+    pi.events.emit("pi-watch:running", { version: 1, watches });
+  }
+
   const backgroundWaits = createBackgroundWaitRegistry({
     notify(event: any) {
       const text = `[pi-watch]\n${backgroundWakeText(event)}`;
@@ -133,6 +140,7 @@ export default function activate(pi: ExtensionAPI) {
     onChange() {
       // Update status line whenever watches start/stop
       refreshUI();
+      announce();
     },
   });
 
